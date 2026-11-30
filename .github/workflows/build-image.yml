@@ -1,0 +1,83 @@
+name: Build, scan and push image
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Folder with the Dockerfile (api or web); also the ECR repository suffix
+        type: string
+        required: true
+      registry:
+        description: ECR registry host
+        type: string
+        required: true
+      aws_role_arn:
+        description: IAM role assumed through GitHub OIDC
+        type: string
+        required: true
+      aws_region:
+        type: string
+        default: eu-north-1
+      platforms:
+        type: string
+        default: linux/amd64,linux/arm64
+
+jobs:
+  build-scan-push:
+    name: build-scan-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ inputs.registry }}/infracringe/${{ inputs.image }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU (arm64 emulation for RUN steps in final stages)
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build amd64 image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.image }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image }}
+
+      - name: Scan with Trivy (fail on fixable critical vulnerabilities)
+        run: |
+          docker save "$IMAGE:$GITHUB_SHA" -o image.tar
+          docker run --rm -v "$PWD/image.tar:/image.tar:ro" \
+            aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
+            image --input /image.tar \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.image }}
+          platforms: ${{ inputs.platforms }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ inputs.image }}
