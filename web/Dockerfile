@@ -9,5 +9,8 @@ RUN npm run build
 
 # Final stage: unprivileged nginx serving the static files
 FROM nginxinc/nginx-unprivileged:alpine
+USER root
+RUN apk upgrade --no-cache
+USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/out /usr/share/nginx/html
