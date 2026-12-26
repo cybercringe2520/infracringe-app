@@ -1,5 +1,6 @@
 import Link from "next/link";
 import PostList from "@/components/PostList";
+import Whoami from "@/components/Whoami";
 import { getAllPosts, formatDate } from "@/lib/posts";
 import { getProjects } from "@/lib/projects";
 
@@ -9,11 +10,7 @@ export default function Home() {
 
   return (
     <>
-      <p className="mb-10 text-neutral-400">
-        $ whoami
-        <br />
-        DevOps and DevSecOps notes, writeups and projects.
-      </p>
+      <Whoami />
 
       <section className="mb-12">
         <h2 className="mb-4 font-bold">recent articles</h2>
