@@ -76,3 +76,17 @@ jobs:
       image: ${{ matrix.image }}
       registry: 621422877430.dkr.ecr.eu-north-1.amazonaws.com
       aws_role_arn: arn:aws:iam::621422877430:role/infracringe-github-ecr-push
+
+  site:
+    name: site
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, gitleaks]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-site.yml
+    with:
+      aws_role_arn: arn:aws:iam::621422877430:role/infracringe-github-ecr-push
+      bucket: infracringe-site-621422877430
+      distribution_id: E3VEWZCSS8NY3K
+      site_url: https://infracringe.dev
