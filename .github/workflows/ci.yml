@@ -90,3 +90,65 @@ jobs:
       bucket: infracringe-site-621422877430
       distribution_id: E3VEWZCSS8NY3K
       site_url: https://infracringe.dev
+
+  gitops:
+    name: gitops (bump api tag)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Short-lived (1 h) token from the GitHub App, limited to the gitops repo
+      - name: Get a token for the gitops repo
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GITOPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: cybercringe2520
+          repositories: infracringe-gitops
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Check out the gitops repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cybercringe2520/infracringe-gitops
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: true # needed to push the bump branch
+
+      - name: Set the api image tag
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          file=apps/infracringe/kustomization.yaml
+          sed -i -E "s/^(\s*newTag:).*/\1 ${TAG}/" "$file"
+          grep -q "newTag: ${TAG}$" "$file"
+          git diff --stat
+
+      # One branch, force-pushed: there is never more than one open bump PR
+      - name: Push the branch and open or update the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          TAG: ${{ github.sha }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if git diff --quiet; then echo "Tag already set, nothing to do"; exit 0; fi
+          bot_id=$(gh api "users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          branch=bump/api-image
+          title="chore(api): deploy image ${TAG:0:7}"
+          body="Sets the api image tag in apps/infracringe to \`${TAG}\`, built and scanned in ${RUN_URL}. Source commit: ${SOURCE_URL}. ArgoCD deploys it after merge."
+          git switch -c "$branch"
+          git commit -am "$title"
+          git push --force origin "$branch"
+          if [ "$(gh pr view "$branch" --json state -q .state 2>/dev/null)" = "OPEN" ]; then
+            gh pr edit "$branch" --title "$title" --body "$body"
+          else
+            gh pr create --head "$branch" --base main --title "$title" --body "$body"
+          fi
