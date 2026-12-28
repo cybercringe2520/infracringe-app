@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, web]
+        image: [api] # the site ships to S3 (deploy-site.yml); web Dockerfile is for local make up only
     uses: ./.github/workflows/build-image.yml
     with:
       image: ${{ matrix.image }}
